@@ -44,12 +44,17 @@ function distractors(word, words) {
 
 export async function onRequestGet({ env, request }) {
   const mode = new URL(request.url).searchParams.get("mode")
-  if (mode !== "due" && mode !== "random") {
-    return new Response("mode must be due or random", { status: 400 })
+  const pickers = {
+    due: pickDue,
+    newest: words => shuffle([...words].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, QUIZ_SIZE)),
+    random: words => shuffle(words).slice(0, QUIZ_SIZE)
+  }
+  if (!Object.hasOwn(pickers, mode)) {
+    return new Response("mode must be due, newest or random", { status: 400 })
   }
 
   const { results: words } = await env.DB.prepare("SELECT * FROM words").all()
-  const selected = mode === "due" ? pickDue(words) : shuffle(words).slice(0, QUIZ_SIZE)
+  const selected = pickers[mode](words)
 
   const questions = selected.map(word => word.box >= 2 && Math.random() < 0.5
     ? {
