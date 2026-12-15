@@ -49,12 +49,20 @@ export async function onRequestGet({ env, request }) {
   const { results: words } = await env.DB.prepare("SELECT * FROM words").all()
   const selected = mode === "due" ? pickDue(words) : shuffle(words).slice(0, QUIZ_SIZE)
 
-  const questions = selected.map(word => ({
-    word_id: word.id,
-    german: word.german,
-    correct: word.english,
-    options: shuffle([word.english, ...distractors(word, words)])
-  }))
+  const questions = selected.map(word => word.box >= 2 && Math.random() < 0.5
+    ? {
+        word_id: word.id,
+        direction: "en-de",
+        prompt: word.english,
+        correct: word.german
+      }
+    : {
+        word_id: word.id,
+        direction: "de-en",
+        prompt: word.german,
+        correct: word.english,
+        options: shuffle([word.english, ...distractors(word, words)])
+      })
 
   return Response.json({ questions })
 }
