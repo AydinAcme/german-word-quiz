@@ -40,11 +40,15 @@
   </section>
 
   <!-- Quiz start -->
-  <section id="quizStartSection" class="space-y-3">
+  <section id="quizStartSection" class="space-y-2">
     <h2 class="text-sm font-medium text-stone-500">Quiz</h2>
-    <button onclick="startQuiz()"
+    <button onclick="startQuiz('due')"
+            class="w-full bg-stone-800 text-white rounded-lg py-2 text-sm font-medium hover:bg-stone-700 transition">
+      Practise due words
+    </button>
+    <button onclick="startQuiz('random')"
             class="w-full border border-stone-300 text-stone-700 rounded-lg py-2 text-sm font-medium hover:bg-stone-50 transition">
-      Start quiz
+      Random
     </button>
   </section>
 
@@ -130,14 +134,14 @@
   }
 
   // Start quiz
-  async function startQuiz() {
+  async function startQuiz(mode) {
     const words = await fetch("/words").then(res => res.json())
     if (words.length < 4) {
       alert('Add at least 4 words to start the quiz')
       return
     }
 
-    const quizData = await fetch("/quiz").then(res => res.json())
+    const quizData = await fetch(`/quiz?mode=${mode}`).then(res => res.json())
     quizQuestions = quizData.questions
     totalWords = quizQuestions.length
     currentQuestion = 0

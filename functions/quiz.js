@@ -1,47 +1,60 @@
-export async function onRequestGet({ env }) {
-  const allWords = await env.DB.prepare("SELECT * FROM words").all()
+const QUIZ_SIZE = 15
+const INTERVAL_DAYS = [0, 1, 3, 7, 21, 60]
+const MAX_BOX = INTERVAL_DAYS.length - 1
 
-  const words = allWords.results.map(w => {
-    let weight = 1
-    if (w.total_count >= 3) {
-      const accuracy = w.correct_count / w.total_count
-      weight = Math.max(0.1, 1 - accuracy * 0.8)
-    }
-    return { ...w, weight }
-  })
+function shuffle(items) {
+  const a = [...items]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
 
-  const selected = []
-  const remaining = [...words]
-  const count = Math.min(15, remaining.length)
+function article(german) {
+  return german.trim().split(/\s+/)[0].toLowerCase().match(/^(der|die|das)$/)?.[0] ?? null
+}
 
-  while (selected.length < count) {
-    const totalWeight = remaining.reduce((sum, w) => sum + w.weight, 0)
-    let r = Math.random() * totalWeight
-    for (let i = 0; i < remaining.length; i++) {
-      r -= remaining[i].weight
-      if (r <= 0) {
-        selected.push(remaining.splice(i, 1)[0])
-        break
-      }
-    }
+function pickDue(words) {
+  const now = new Date().toISOString()
+  const due = shuffle(words.filter(w => w.box > 0 && w.due_at <= now))
+    .sort((a, b) => a.box - b.box)
+  const fresh = shuffle(words.filter(w => w.box === 0))
+  const later = words
+    .filter(w => w.box > 0 && w.due_at > now)
+    .sort((a, b) => a.due_at.localeCompare(b.due_at))
+  return [...due, ...fresh, ...later].slice(0, QUIZ_SIZE)
+}
+
+function distractors(word, words) {
+  const art = article(word.german)
+  const seen = new Set([word.english])
+  return shuffle(words)
+    .map(w => ({
+      english: w.english,
+      score: (article(w.german) === art ? 0 : 10) + Math.abs(w.english.length - word.english.length) + Math.random() * 3
+    }))
+    .sort((a, b) => a.score - b.score)
+    .filter(c => !seen.has(c.english) && seen.add(c.english))
+    .slice(0, 3)
+    .map(c => c.english)
+}
+
+export async function onRequestGet({ env, request }) {
+  const mode = new URL(request.url).searchParams.get("mode")
+  if (mode !== "due" && mode !== "random") {
+    return new Response("mode must be due or random", { status: 400 })
   }
 
-  const questions = selected.map(word => {
-    const otherWords = selected.filter(w => w.id !== word.id)
-    const wrong = otherWords
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 3)
-      .map(w => w.english)
+  const { results: words } = await env.DB.prepare("SELECT * FROM words").all()
+  const selected = mode === "due" ? pickDue(words) : shuffle(words).slice(0, QUIZ_SIZE)
 
-    const options = [word.english, ...wrong].sort(() => Math.random() - 0.5)
-
-    return {
-      word_id: word.id,
-      german: word.german,
-      correct: word.english,
-      options
-    }
-  })
+  const questions = selected.map(word => ({
+    word_id: word.id,
+    german: word.german,
+    correct: word.english,
+    options: shuffle([word.english, ...distractors(word, words)])
+  }))
 
   return Response.json({ questions })
 }
@@ -53,14 +66,29 @@ export async function onRequestPost({ request, env }) {
     return new Response("Missing results", { status: 400 })
   }
 
+  const ids = results.map(r => r.word_id)
+  const { results: rows } = await env.DB.prepare(
+    `SELECT id, box FROM words WHERE id IN (${ids.map(() => "?").join(",")})`
+  ).bind(...ids).all()
+  const boxes = new Map(rows.map(r => [r.id, r.box]))
+
   const stmt = env.DB.prepare(
     `UPDATE words SET
        correct_count = correct_count + ?1,
-       total_count = total_count + 1
-     WHERE id = ?2`
+       total_count = total_count + 1,
+       box = ?2,
+       due_at = ?3
+     WHERE id = ?4`
   )
 
-  await env.DB.batch(results.map(r => stmt.bind(r.correct ? 1 : 0, r.word_id)))
+  const now = Date.now()
+  const updates = results.filter(r => boxes.has(r.word_id)).map(r => {
+    const box = r.correct ? Math.min(boxes.get(r.word_id) + 1, MAX_BOX) : 1
+    const dueAt = new Date(now + (r.correct ? INTERVAL_DAYS[box] : 0) * 86400000).toISOString()
+    return stmt.bind(r.correct ? 1 : 0, box, dueAt, r.word_id)
+  })
+
+  if (updates.length > 0) await env.DB.batch(updates)
 
   return Response.json({ ok: true })
 }
