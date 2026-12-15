@@ -19,7 +19,9 @@ function pickDue(words) {
   const now = new Date().toISOString()
   const due = shuffle(words.filter(w => w.box > 0 && w.due_at <= now))
     .sort((a, b) => a.box - b.box)
-  const fresh = shuffle(words.filter(w => w.box === 0))
+  const fresh = words
+    .filter(w => w.box === 0)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
   const later = words
     .filter(w => w.box > 0 && w.due_at > now)
     .sort((a, b) => a.due_at.localeCompare(b.due_at))
