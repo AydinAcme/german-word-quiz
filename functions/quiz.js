@@ -46,11 +46,10 @@ export async function onRequestGet({ env, request }) {
   const mode = new URL(request.url).searchParams.get("mode")
   const pickers = {
     due: pickDue,
-    newest: words => shuffle([...words].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, QUIZ_SIZE)),
-    random: words => shuffle(words).slice(0, QUIZ_SIZE)
+    newest: words => shuffle([...words].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, QUIZ_SIZE))
   }
   if (!Object.hasOwn(pickers, mode)) {
-    return new Response("mode must be due, newest or random", { status: 400 })
+    return new Response("mode must be due or newest", { status: 400 })
   }
 
   const { results: words } = await env.DB.prepare("SELECT * FROM words").all()
