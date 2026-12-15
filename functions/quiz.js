@@ -28,18 +28,18 @@ function pickDue(words) {
   return [...due, ...fresh, ...later].slice(0, QUIZ_SIZE)
 }
 
-function distractors(word, words) {
+function distractors(word, words, field) {
   const art = article(word.german)
-  const seen = new Set([word.english])
+  const seen = new Set([word[field]])
   return shuffle(words)
     .map(w => ({
-      english: w.english,
-      score: (article(w.german) === art ? 0 : 10) + Math.abs(w.english.length - word.english.length) + Math.random() * 3
+      text: w[field],
+      score: (article(w.german) === art ? 0 : 10) + Math.abs(w[field].length - word[field].length) + Math.random() * 3
     }))
     .sort((a, b) => a.score - b.score)
-    .filter(c => !seen.has(c.english) && seen.add(c.english))
+    .filter(c => !seen.has(c.text) && seen.add(c.text))
     .slice(0, 3)
-    .map(c => c.english)
+    .map(c => c.text)
 }
 
 export async function onRequestGet({ env, request }) {
@@ -60,14 +60,15 @@ export async function onRequestGet({ env, request }) {
         word_id: word.id,
         direction: "en-de",
         prompt: word.english,
-        correct: word.german
+        correct: word.german,
+        options: shuffle([word.german, ...distractors(word, words, "german")])
       }
     : {
         word_id: word.id,
         direction: "de-en",
         prompt: word.german,
         correct: word.english,
-        options: shuffle([word.english, ...distractors(word, words)])
+        options: shuffle([word.english, ...distractors(word, words, "english")])
       })
 
   return Response.json({ questions })
